@@ -4,9 +4,13 @@ use axum::{
     routing::{get, post},
 };
 use serde::Serialize;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
+use tokio::sync::{RwLock, broadcast};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+use uuid::Uuid;
+
+use crate::models::message::ChatMessage;
 
 mod db;
 mod errors;
@@ -17,6 +21,8 @@ mod models;
 pub struct AppState {
     pub db: sqlx::PgPool,
     pub jwt_secret: String,
+    pub room_channels: RwLock<HashMap<Uuid, broadcast::Sender<ChatMessage>>>,
+    pub dm_channels: RwLock<HashMap<(Uuid, Uuid), broadcast::Sender<ChatMessage>>>,
 }
 
 #[derive(Serialize)]
@@ -45,6 +51,8 @@ async fn main() {
     let state = Arc::new(AppState {
         db: pool,
         jwt_secret: jwt_secret.clone(),
+        dm_channels: RwLock::new(HashMap::new()),
+        room_channels: RwLock::new(HashMap::new()),
     });
 
     let app = Router::new()
@@ -59,6 +67,15 @@ async fn main() {
         .route(
             "/rooms/{id}/members",
             get(handlers::rooms::list_room_members),
+        )
+        .route("/ws", get(handlers::ws::ws_handler))
+        .route(
+            "/rooms/{id}/messages",
+            get(handlers::rooms::room_message_history),
+        )
+        .route(
+            "/dm/{user_id}/messages",
+            get(handlers::message::dm_history),
         )
         .layer(Extension(jwt_secret.clone()))
         .layer(TraceLayer::new_for_http())

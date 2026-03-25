@@ -115,3 +115,34 @@ pub async fn list_room_members(
     .await?;
     Ok(Json(members))
 }
+
+use crate::models::message::RoomMessageRow;
+
+pub async fn room_message_history(
+    State(state): State<Arc<AppState>>,
+    _auth: AuthUser,
+    axum::extract::Path(room_id): axum::extract::Path<Uuid>,
+) -> Result<Json<Vec<RoomMessageRow>>, AppError> {
+    let messages = sqlx::query_as!(
+        RoomMessageRow,
+        r#"
+        SELECT
+            rm.id,
+            rm.room_id,
+            rm.sender_id,
+            u.username as sender_username,
+            rm.content,
+            rm.created_at
+        FROM room_messages rm
+        JOIN users u ON u.id = rm.sender_id
+        WHERE rm.room_id = $1
+        ORDER BY rm.created_at ASC
+        LIMIT 50
+        "#,
+        room_id
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    Ok(Json(messages))
+}

@@ -1,88 +1,108 @@
 # rs_chat_app
 
-A chat application backend built with Rust. Handles user authentication (register/login) with JWT tokens and bcrypt password hashing, backed by PostgreSQL.
-
-Work in progress — chat functionality (WebSockets, messaging) is next.
+Real-time chat backend in Rust. JWT auth, rooms, direct messages, WebSocket broadcasting, message history — all persisted in Postgres.
 
 ## Stack
 
-- **Axum** — HTTP framework
-- **SQLx** — async Postgres driver with compile-time query checking
-- **JWT** — stateless auth tokens (7-day expiry)
-- **bcrypt** — password hashing
-- **Docker Compose** — local Postgres instance
+- [Axum](https://github.com/tokio-rs/axum) — HTTP + WebSocket
+- [SQLx](https://github.com/launchbadge/sqlx) — async Postgres with compile-time query checking
+- JWT (HS256, 7-day expiry) + bcrypt
+- Docker Compose for local Postgres
 
-## Getting started
-
-### Prerequisites
-
-- Rust (edition 2024)
-- Docker & Docker Compose
-- sqlx-cli (`cargo install sqlx-cli --no-default-features --features postgres`)
-
-### Setup
+## Setup
 
 ```bash
-# start postgres
 docker compose up -d
-
-# copy env and adjust if needed
 cp .env.example .env
-
-# run migrations
 sqlx migrate run
-
-# run the server
 cargo run
 ```
 
-### Environment variables
+**Prerequisites:** Rust, Docker, `sqlx-cli`
 
-| Variable       | Description              |
-|----------------|--------------------------|
+```bash
+cargo install sqlx-cli --no-default-features --features postgres
+```
+
+**Env vars:**
+
+| Variable | Description |
+|---|---|
 | `DATABASE_URL` | Postgres connection string |
-| `JWT_SECRET`   | Signing key for JWT tokens |
-
-See `.env.example` for defaults.
+| `JWT_SECRET` | JWT signing key |
+| `SQLX_OFFLINE` | Set to `true` to build without a live DB connection |
 
 ## API
 
-### `POST /register`
+All routes except `/auth/*` require `Authorization: Bearer <token>`.
 
-```json
-{
-  "username": "emma",
-  "email": "emma@example.com",
-  "password": "secret"
-}
+### Auth
+
+```
+POST /auth/register   { username, email, password }
+POST /auth/login      { email, password }
 ```
 
-Returns `{ "token": "...", "user_id": "...", "username": "emma" }`
+Both return `{ token, user_id, username }`.
 
-### `POST /login`
+### Users
 
-```json
-{
-  "email": "emma@example.com",
-  "password": "secret"
-}
+```
+GET /users
 ```
 
-Returns the same shape as register.
+### Rooms
+
+```
+POST /rooms                    { name }         — create a room
+GET  /rooms                    — list all rooms
+POST /rooms/:id/join           — join a room
+GET  /rooms/:id/members        — list members
+GET  /rooms/:id/messages       — message history (last 50)
+```
+
+### Direct messages
+
+```
+GET /dm/:user_id/messages      — conversation history with a user (last 50)
+```
+
+### WebSocket
+
+```
+GET /ws?token=<jwt>
+```
+
+Connect with a valid JWT. Send JSON messages:
+
+```json
+{ "type": "room_message", "room_id": "<uuid>", "content": "hey" }
+{ "type": "direct_message", "recipient_id": "<uuid>", "content": "hey" }
+```
+
+Incoming messages are broadcast to everyone in the room (or the DM pair) and persisted to the database.
 
 ## Project structure
 
 ```
 src/
-├── main.rs            # entry point, app state
-├── db.rs              # connection pool setup
-├── errors.rs          # error types → HTTP responses
+├── main.rs
+├── db.rs
+├── errors.rs
+├── extractors.rs
 ├── handlers/
-│   └── auth.rs        # register + login endpoints
+│   ├── auth.rs
+│   ├── message.rs
+│   ├── rooms.rs
+│   └── ws.rs
 └── models/
-    └── user.rs        # request/response structs
+    ├── message.rs
+    ├── room.rs
+    └── user.rs
 migrations/
-└── 001_init.sql       # users table
+├── *_init.sql
+├── *_create_rooms.sql
+└── *_create_messages.sql
 ```
 
 ## License
