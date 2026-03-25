@@ -1,5 +1,6 @@
 use axum::{Json, extract::State};
 use bcrypt::{DEFAULT_COST, hash, verify};
+use chrono::{DateTime, Utc};
 use jsonwebtoken::{EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -52,6 +53,31 @@ pub async fn register(
     }))
 }
 
+#[derive(Serialize)]
+pub struct UserSummary {
+    pub id: Uuid,
+    pub username: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct UsersResponse {
+    pub users: Vec<UserSummary>,
+}
+
+pub async fn list_users(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<UsersResponse>, AppError> {
+    let users = sqlx::query_as!(
+        UserSummary,
+        "SELECT id, username, created_at FROM users ORDER BY created_at DESC"
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    Ok(Json(UsersResponse { users }))
+}
+
 pub async fn login(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<LoginRequest>,
@@ -61,7 +87,7 @@ pub async fn login(
         payload.email,
     )
     .fetch_optional(&state.db)
-    .await
+    .await?
     .ok_or(AppError::Unauthorized)?;
 
     let valid =
